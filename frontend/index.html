@@ -1,0 +1,574 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>VisionScan — YOLO Object Detector</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" />
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    :root {
+      --bg: #0b0e14; --surface: #131720; --card: #1a1f2e; --border: #252c3d;
+      --accent: #00e5ff; --green: #00d68f; --yellow: #ffd166; --red: #ff4757;
+      --text: #e8eaf0; --muted: #6b7593; --radius: 12px;
+      --font: 'Space Grotesk', system-ui, sans-serif;
+      --mono: 'JetBrains Mono', monospace;
+    }
+    html { font-size: 16px; }
+    body { font-family: var(--font); background: var(--bg); color: var(--text); min-height: 100vh; line-height: 1.6; }
+
+    header {
+      display: flex; align-items: center; justify-content: space-between;
+      padding: 1rem 2rem; border-bottom: 1px solid var(--border);
+      background: var(--surface); position: sticky; top: 0; z-index: 100;
+    }
+    .logo { display: flex; align-items: center; gap: .6rem; font-size: 1.2rem; font-weight: 700; }
+    .logo .dot { color: var(--accent); }
+    .badge { font-family: var(--mono); font-size: .65rem; background: rgba(0,229,255,.12); color: var(--accent); border: 1px solid rgba(0,229,255,.25); padding: .2rem .55rem; border-radius: 999px; }
+    .status-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--green); box-shadow: 0 0 6px var(--green); animation: pulse 2s infinite; }
+    @keyframes pulse { 0%,100%{opacity:1} 50%{opacity:.4} }
+
+    main { max-width: 1200px; margin: 0 auto; padding: 2rem; display: grid; grid-template-columns: 1fr 380px; gap: 1.5rem; }
+    @media (max-width: 900px) { main { grid-template-columns: 1fr; } }
+
+    .tabs { display: flex; gap: .5rem; margin-bottom: 1.25rem; }
+    .tab { padding: .5rem 1.1rem; border-radius: var(--radius); border: 1px solid var(--border); background: transparent; color: var(--muted); font-family: var(--font); font-size: .875rem; font-weight: 500; cursor: pointer; transition: all .2s; }
+    .tab.active { background: var(--accent); color: var(--bg); border-color: var(--accent); }
+    .tab:hover:not(.active) { border-color: var(--accent); color: var(--accent); }
+
+    .section { display: none; }
+    .section.active { display: block; }
+
+    .drop-zone { border: 2px dashed var(--border); border-radius: var(--radius); padding: 2.5rem; text-align: center; cursor: pointer; transition: all .25s; background: var(--card); position: relative; }
+    .drop-zone:hover, .drop-zone.over { border-color: var(--accent); background: rgba(0,229,255,.04); }
+    .drop-zone input[type=file] { position: absolute; inset: 0; opacity: 0; cursor: pointer; }
+    .drop-icon { width: 56px; height: 56px; margin: 0 auto 1rem; background: rgba(0,229,255,.1); border-radius: 14px; display: flex; align-items: center; justify-content: center; font-size: 1.75rem; }
+    .drop-title { font-size: 1rem; font-weight: 600; margin-bottom: .35rem; }
+    .drop-sub { font-size: .8rem; color: var(--muted); }
+
+    .preview-wrap { position: relative; background: #000; border-radius: var(--radius); overflow: hidden; min-height: 300px; display: flex; align-items: center; justify-content: center; }
+    .preview-wrap img, .preview-wrap video { max-width: 100%; max-height: 520px; display: block; margin: auto; }
+    .placeholder-text { color: var(--muted); font-size: .9rem; text-align: center; padding: 3rem; }
+
+    .conf-wrap { margin: 1rem 0; display: flex; align-items: center; gap: 1rem; }
+    .conf-wrap label { font-size: .8rem; color: var(--muted); white-space: nowrap; }
+    input[type=range] { flex: 1; accent-color: var(--accent); }
+    .conf-val { font-family: var(--mono); font-size: .8rem; color: var(--accent); width: 2.5rem; text-align: right; }
+
+    .btn { display: inline-flex; align-items: center; gap: .5rem; padding: .65rem 1.4rem; border-radius: 8px; border: none; font-family: var(--font); font-size: .875rem; font-weight: 600; cursor: pointer; transition: all .2s; }
+    .btn-primary { background: var(--accent); color: var(--bg); }
+    .btn-primary:hover { filter: brightness(1.1); transform: translateY(-1px); }
+    .btn-primary:disabled { opacity: .5; cursor: not-allowed; transform: none; }
+    .btn-ghost { background: transparent; color: var(--text); border: 1px solid var(--border); }
+    .btn-ghost:hover { border-color: var(--accent); color: var(--accent); }
+    .btn-ghost:disabled { opacity: .4; cursor: not-allowed; }
+    .btn-danger { background: transparent; color: var(--red); border: 1px solid var(--red); }
+    .btn-danger:hover { background: var(--red); color: #fff; }
+    .btn-danger:disabled { opacity: .4; cursor: not-allowed; }
+
+    /* Webcam specific */
+    #cam-video { width: 100%; max-height: 460px; display: block; background: #000; border-radius: var(--radius); }
+    #cam-status { background: var(--card); border: 1px solid var(--border); border-radius: 8px; padding: .6rem 1rem; font-size: .82rem; color: var(--muted); margin-bottom: .75rem; }
+    #cam-status.ok   { border-color: var(--green); color: var(--green); }
+    #cam-status.err  { border-color: var(--red);   color: var(--red); }
+    #cam-result-wrap { margin-top: .75rem; }
+    #cam-result-img  { width: 100%; border-radius: var(--radius); display: block; }
+
+    .panel { background: var(--card); border-radius: var(--radius); padding: 1.25rem; }
+    .panel-title { font-size: .75rem; font-weight: 600; text-transform: uppercase; letter-spacing: .08em; color: var(--muted); margin-bottom: 1rem; }
+    .stat-grid { display: grid; grid-template-columns: 1fr 1fr; gap: .75rem; margin-bottom: 1.25rem; }
+    .stat-card { background: var(--surface); border-radius: 8px; padding: .85rem; }
+    .stat-num { font-size: 1.6rem; font-weight: 700; font-family: var(--mono); color: var(--accent); }
+    .stat-label { font-size: .72rem; color: var(--muted); margin-top: .1rem; }
+    .det-list { list-style: none; display: flex; flex-direction: column; gap: .5rem; }
+    .det-item { background: var(--surface); border-radius: 8px; padding: .65rem .9rem; display: flex; align-items: center; justify-content: space-between; gap: .75rem; }
+    .det-class { font-weight: 600; font-size: .875rem; text-transform: capitalize; }
+    .det-conf { font-family: var(--mono); font-size: .75rem; color: var(--green); background: rgba(0,214,143,.1); padding: .15rem .5rem; border-radius: 999px; }
+    .det-count { font-family: var(--mono); font-size: .75rem; color: var(--muted); }
+    .empty-state { text-align: center; color: var(--muted); font-size: .85rem; padding: 1.5rem 0; }
+    .empty-state .emoji { font-size: 2rem; display: block; margin-bottom: .5rem; }
+    .det-scroll { max-height: 340px; overflow-y: auto; padding-right: .25rem; }
+    .det-scroll::-webkit-scrollbar { width: 4px; }
+    .det-scroll::-webkit-scrollbar-thumb { background: var(--border); border-radius: 4px; }
+
+    .loader { display: none; align-items: center; justify-content: center; gap: .75rem; padding: 1rem 0; color: var(--muted); font-size: .875rem; }
+    .loader.active { display: flex; }
+    .spinner { width: 20px; height: 20px; border: 2px solid var(--border); border-top-color: var(--accent); border-radius: 50%; animation: spin .6s linear infinite; }
+    @keyframes spin { to { transform: rotate(360deg); } }
+
+    #toast { position: fixed; bottom: 1.5rem; right: 1.5rem; background: var(--card); border: 1px solid var(--border); border-left: 3px solid var(--accent); padding: .75rem 1.2rem; border-radius: 8px; font-size: .85rem; transform: translateY(120%); transition: transform .3s; z-index: 999; max-width: 340px; }
+    #toast.show { transform: translateY(0); }
+    #toast.error { border-left-color: var(--red); }
+
+    .frame-badge { display: inline-block; font-family: var(--mono); font-size: .7rem; color: var(--yellow); background: rgba(255,209,102,.1); border: 1px solid rgba(255,209,102,.25); padding: .2rem .5rem; border-radius: 6px; margin-bottom: .75rem; }
+  </style>
+</head>
+<body>
+
+<header>
+  <div class="logo">Vision<span class="dot">Scan</span> <span class="badge">YOLOv8</span></div>
+  <div style="display:flex;align-items:center;gap:.6rem;font-size:.8rem;color:var(--muted)">
+    <span class="status-dot" id="status-dot"></span>
+    <span id="status-text">Connecting…</span>
+  </div>
+</header>
+
+<main>
+  <!-- LEFT -->
+  <div>
+    <div class="tabs">
+      <button class="tab active" data-tab="image">📷 Image</button>
+      <button class="tab"        data-tab="video">🎬 Video</button>
+      <button class="tab"        data-tab="webcam">📹 Webcam</button>
+    </div>
+
+    <!-- IMAGE -->
+    <div id="tab-image" class="section active">
+      <div class="drop-zone" id="img-drop">
+        <input type="file" id="img-file" accept="image/*" />
+        <div class="drop-icon">🖼️</div>
+        <p class="drop-title">Drop an image or click to browse</p>
+        <p class="drop-sub">JPEG · PNG · WEBP · BMP</p>
+      </div>
+      <div class="conf-wrap">
+        <label>Confidence</label>
+        <input type="range" id="img-conf" min="5" max="95" value="25" step="5" />
+        <span class="conf-val" id="img-conf-val">25%</span>
+      </div>
+      <div style="display:flex;gap:.75rem;margin-bottom:1rem">
+        <button class="btn btn-primary" id="img-detect-btn" disabled>🔍 Detect Objects</button>
+        <button class="btn btn-ghost"   id="img-clear-btn">Clear</button>
+      </div>
+      <div class="preview-wrap" id="img-preview-wrap">
+        <p class="placeholder-text">Annotated result will appear here</p>
+      </div>
+      <div class="loader" id="img-loader"><div class="spinner"></div> Running inference…</div>
+    </div>
+
+    <!-- VIDEO -->
+    <div id="tab-video" class="section">
+      <div class="drop-zone" id="vid-drop">
+        <input type="file" id="vid-file" accept="video/*" />
+        <div class="drop-icon">🎥</div>
+        <p class="drop-title">Drop a video or click to browse</p>
+        <p class="drop-sub">MP4 · MOV · AVI · WEBM (first 120 frames)</p>
+      </div>
+      <div class="conf-wrap">
+        <label>Confidence</label>
+        <input type="range" id="vid-conf" min="5" max="95" value="25" step="5" />
+        <span class="conf-val" id="vid-conf-val">25%</span>
+      </div>
+      <div style="display:flex;gap:.75rem;margin-bottom:1rem">
+        <button class="btn btn-primary" id="vid-detect-btn" disabled>🔍 Analyse Video</button>
+        <button class="btn btn-ghost"   id="vid-clear-btn">Clear</button>
+      </div>
+      <div class="preview-wrap" id="vid-preview-wrap">
+        <p class="placeholder-text">First annotated frame will appear here</p>
+      </div>
+      <div class="loader" id="vid-loader"><div class="spinner"></div> Processing frames…</div>
+    </div>
+
+    <!-- WEBCAM -->
+    <div id="tab-webcam" class="section">
+
+      <div id="cam-status">📷 Click "Start Camera" to begin</div>
+
+      <!-- Hidden video feed (source only) -->
+      <video id="cam-video" autoplay playsinline muted style="display:none;"></video>
+
+      <!-- Canvas shows live feed + bounding boxes drawn on top -->
+      <canvas id="cam-canvas" style="width:100%;border-radius:var(--radius);background:#000;display:none;"></canvas>
+
+      <!-- FPS + detection counter bar -->
+      <div id="cam-stats-bar" style="display:none;margin-top:.5rem;display:none;gap:1rem;font-family:var(--mono);font-size:.75rem;color:var(--muted);">
+        <span>⚡ <span id="cam-fps">0</span> FPS</span>
+        <span>🎯 <span id="cam-det-count">0</span> objects</span>
+        <span style="color:var(--accent)" id="cam-det-classes"></span>
+      </div>
+
+      <div class="conf-wrap">
+        <label>Confidence</label>
+        <input type="range" id="cam-conf" min="5" max="95" value="25" step="5" />
+        <span class="conf-val" id="cam-conf-val">25%</span>
+      </div>
+
+      <div style="display:flex;gap:.75rem;flex-wrap:wrap;">
+        <button class="btn btn-primary" id="cam-start-btn">📹 Start Camera</button>
+        <button class="btn btn-danger"  id="cam-stop-btn" disabled>⏹ Stop</button>
+      </div>
+
+    </div>
+
+  </div><!-- /left -->
+
+  <!-- RIGHT -->
+  <div>
+    <div class="panel">
+      <p class="panel-title">Detection Results</p>
+      <div class="stat-grid">
+        <div class="stat-card"><div class="stat-num" id="res-total">—</div><div class="stat-label">Objects found</div></div>
+        <div class="stat-card"><div class="stat-num" id="res-classes">—</div><div class="stat-label">Unique classes</div></div>
+      </div>
+      <div id="res-frame-badge" style="display:none"></div>
+      <p class="panel-title" style="margin-top:.5rem">Class breakdown</p>
+      <div class="det-scroll">
+        <ul class="det-list" id="det-list">
+          <li class="empty-state"><span class="emoji">🔭</span>Run a detection to see results</li>
+        </ul>
+      </div>
+    </div>
+  </div>
+</main>
+
+<div id="toast"></div>
+
+<script>
+const API = window.location.origin;
+
+// ── Utilities ────────────────────────────────────────────────────────────────
+function toast(msg, isErr = false) {
+  const el = document.getElementById('toast');
+  el.textContent = msg;
+  el.className = 'show' + (isErr ? ' error' : '');
+  clearTimeout(el._t);
+  el._t = setTimeout(() => el.className = '', 3500);
+}
+
+function setLoading(id, on) {
+  document.getElementById(id).classList.toggle('active', on);
+}
+
+function camStatus(msg, type = '') {
+  const el = document.getElementById('cam-status');
+  el.textContent = msg;
+  el.className = type; // '', 'ok', 'err'
+}
+
+function renderResults(data) {
+  document.getElementById('res-total').textContent   = data.total_detections ?? 0;
+  document.getElementById('res-classes').textContent = data.summary ? Object.keys(data.summary).length : 0;
+
+  const badge = document.getElementById('res-frame-badge');
+  if (data.frames_processed != null) {
+    badge.style.display = 'block';
+    badge.innerHTML = `<span class="frame-badge">⏱ ${data.frames_processed} frames @ ${Math.round(data.fps)} fps</span>`;
+  } else {
+    badge.style.display = 'none';
+  }
+
+  const list = document.getElementById('det-list');
+  if (!data.summary || Object.keys(data.summary).length === 0) {
+    list.innerHTML = '<li class="empty-state"><span class="emoji">🤷</span>No objects detected</li>';
+    return;
+  }
+  const confMap = {};
+  (data.detections || []).forEach(d => {
+    if (!confMap[d.class_name]) confMap[d.class_name] = [];
+    confMap[d.class_name].push(d.confidence);
+  });
+  const sorted = Object.entries(data.summary).sort((a,b) => b[1]-a[1]);
+  list.innerHTML = sorted.map(([cls, cnt]) => {
+    const confs = confMap[cls] || [];
+    const avg   = confs.length ? (confs.reduce((a,b)=>a+b,0)/confs.length) : null;
+    return `<li class="det-item">
+      <span class="det-class">${cls}</span>
+      ${avg != null ? `<span class="det-conf">${(avg*100).toFixed(0)}%</span>` : ''}
+      <span class="det-count">×${cnt}</span>
+    </li>`;
+  }).join('');
+}
+
+// ── Health check ─────────────────────────────────────────────────────────────
+async function checkHealth() {
+  try {
+    const r = await fetch(`${API}/health`);
+    const ok = r.ok;
+    document.getElementById('status-dot').style.background  = ok ? 'var(--green)' : 'var(--red)';
+    document.getElementById('status-dot').style.boxShadow   = ok ? '0 0 6px var(--green)' : '0 0 6px var(--red)';
+    document.getElementById('status-text').textContent      = ok ? 'API online' : 'API unreachable';
+  } catch {
+    document.getElementById('status-dot').style.background = 'var(--red)';
+    document.getElementById('status-text').textContent     = 'API unreachable';
+  }
+}
+checkHealth();
+setInterval(checkHealth, 15000);
+
+// ── Tabs ──────────────────────────────────────────────────────────────────────
+document.querySelectorAll('.tab').forEach(tab => {
+  tab.addEventListener('click', () => {
+    document.querySelectorAll('.tab').forEach(t => t.classList.remove('active'));
+    document.querySelectorAll('.section').forEach(s => s.classList.remove('active'));
+    tab.classList.add('active');
+    document.getElementById('tab-' + tab.dataset.tab).classList.add('active');
+  });
+});
+
+// ── Sliders ───────────────────────────────────────────────────────────────────
+[['img-conf','img-conf-val'],['vid-conf','vid-conf-val'],['cam-conf','cam-conf-val']].forEach(([s,v]) => {
+  const sl = document.getElementById(s), vl = document.getElementById(v);
+  sl.addEventListener('input', () => vl.textContent = sl.value + '%');
+});
+
+// ── Drag-and-drop helper ──────────────────────────────────────────────────────
+function setupDrop(dropId, fileId, onFile) {
+  const dz  = document.getElementById(dropId);
+  const inp = document.getElementById(fileId);
+  inp.addEventListener('change', () => inp.files[0] && onFile(inp.files[0]));
+  dz.addEventListener('dragover',  e => { e.preventDefault(); dz.classList.add('over'); });
+  dz.addEventListener('dragleave', () => dz.classList.remove('over'));
+  dz.addEventListener('drop', e => {
+    e.preventDefault(); dz.classList.remove('over');
+    const f = e.dataTransfer.files[0];
+    if (f) onFile(f);
+  });
+}
+
+// ── IMAGE ─────────────────────────────────────────────────────────────────────
+let imgFile = null;
+setupDrop('img-drop', 'img-file', f => {
+  imgFile = f;
+  document.getElementById('img-detect-btn').disabled = false;
+  document.getElementById('img-preview-wrap').innerHTML =
+    `<img src="${URL.createObjectURL(f)}" alt="preview" />`;
+});
+
+document.getElementById('img-detect-btn').addEventListener('click', async () => {
+  if (!imgFile) return;
+  const conf = document.getElementById('img-conf').value / 100;
+  setLoading('img-loader', true);
+  document.getElementById('img-detect-btn').disabled = true;
+  try {
+    const fd = new FormData();
+    fd.append('file', imgFile);
+    const r = await fetch(`${API}/detect/image?conf=${conf}`, { method:'POST', body: fd });
+    if (!r.ok) throw new Error(await r.text());
+    const data = await r.json();
+    document.getElementById('img-preview-wrap').innerHTML =
+      `<img src="${data.annotated_image}" alt="annotated" />`;
+    renderResults(data);
+    toast(`✓ Found ${data.total_detections} object(s)`);
+  } catch(e) {
+    toast('Detection failed: ' + e.message, true);
+  } finally {
+    setLoading('img-loader', false);
+    document.getElementById('img-detect-btn').disabled = false;
+  }
+});
+
+document.getElementById('img-clear-btn').addEventListener('click', () => {
+  imgFile = null;
+  document.getElementById('img-detect-btn').disabled = true;
+  document.getElementById('img-preview-wrap').innerHTML = '<p class="placeholder-text">Annotated result will appear here</p>';
+  document.getElementById('img-file').value = '';
+});
+
+// ── VIDEO ─────────────────────────────────────────────────────────────────────
+let vidFile = null;
+setupDrop('vid-drop', 'vid-file', f => {
+  vidFile = f;
+  document.getElementById('vid-detect-btn').disabled = false;
+  document.getElementById('vid-preview-wrap').innerHTML =
+    `<video controls src="${URL.createObjectURL(f)}" style="max-width:100%;max-height:480px"></video>`;
+});
+
+document.getElementById('vid-detect-btn').addEventListener('click', async () => {
+  if (!vidFile) return;
+  const conf = document.getElementById('vid-conf').value / 100;
+  setLoading('vid-loader', true);
+  document.getElementById('vid-detect-btn').disabled = true;
+  try {
+    const fd = new FormData();
+    fd.append('file', vidFile);
+    const r = await fetch(`${API}/detect/video?conf=${conf}`, { method:'POST', body: fd });
+    if (!r.ok) throw new Error(await r.text());
+    const data = await r.json();
+    if (data.preview_frame) {
+      document.getElementById('vid-preview-wrap').innerHTML =
+        `<img src="${data.preview_frame}" alt="first annotated frame" />`;
+    }
+    renderResults(data);
+    toast(`✓ Processed ${data.frames_processed} frames, ${data.total_detections} detections`);
+  } catch(e) {
+    toast('Video analysis failed: ' + e.message, true);
+  } finally {
+    setLoading('vid-loader', false);
+    document.getElementById('vid-detect-btn').disabled = false;
+  }
+});
+
+document.getElementById('vid-clear-btn').addEventListener('click', () => {
+  vidFile = null;
+  document.getElementById('vid-detect-btn').disabled = true;
+  document.getElementById('vid-preview-wrap').innerHTML = '<p class="placeholder-text">First annotated frame will appear here</p>';
+  document.getElementById('vid-file').value = '';
+});
+
+// ── WEBCAM — real-time continuous detection ───────────────────────────────────
+let camStream      = null;
+let camRunning     = false;   // loop active flag
+let camBusy        = false;   // inference in-flight
+let lastBoxes      = [];      // last detection result to re-draw while waiting
+let fpsCounter     = 0;
+let fpsTime        = performance.now();
+
+const camVideo    = document.getElementById('cam-video');
+const camCanvas   = document.getElementById('cam-canvas');
+const camCtx      = camCanvas.getContext('2d');
+const camStartBtn = document.getElementById('cam-start-btn');
+const camStopBtn  = document.getElementById('cam-stop-btn');
+const camStatsBar = document.getElementById('cam-stats-bar');
+const camFpsEl    = document.getElementById('cam-fps');
+const camDetCount = document.getElementById('cam-det-count');
+const camDetCls   = document.getElementById('cam-det-classes');
+
+// Colour per class (deterministic)
+const classColours = {};
+function getColour(cls) {
+  if (!classColours[cls]) {
+    let h = 0;
+    for (let i = 0; i < cls.length; i++) h = (h * 31 + cls.charCodeAt(i)) & 0xffff;
+    classColours[cls] = `hsl(${h % 360},80%,55%)`;
+  }
+  return classColours[cls];
+}
+
+// Draw the current video frame + overlay last known boxes onto canvas
+function drawFrame() {
+  if (!camRunning) return;
+  camCanvas.width  = camVideo.videoWidth  || camCanvas.width;
+  camCanvas.height = camVideo.videoHeight || camCanvas.height;
+  camCtx.drawImage(camVideo, 0, 0, camCanvas.width, camCanvas.height);
+
+  // Overlay last known bounding boxes
+  lastBoxes.forEach(d => {
+    const { x1, y1, x2, y2 } = d.bbox;
+    const col   = getColour(d.class_name);
+    const label = `${d.class_name} ${(d.confidence * 100).toFixed(0)}%`;
+
+    camCtx.strokeStyle = col;
+    camCtx.lineWidth   = 2;
+    camCtx.strokeRect(x1, y1, x2 - x1, y2 - y1);
+
+    camCtx.font         = 'bold 13px sans-serif';
+    const tw = camCtx.measureText(label).width;
+    camCtx.fillStyle    = col;
+    camCtx.fillRect(x1, y1 - 20, tw + 8, 20);
+    camCtx.fillStyle    = '#000';
+    camCtx.fillText(label, x1 + 4, y1 - 5);
+  });
+
+  requestAnimationFrame(drawFrame);
+}
+
+// Send current frame to backend, get new boxes
+async function runDetection() {
+  if (!camRunning || camBusy || !camVideo.videoWidth) return;
+  camBusy = true;
+  try {
+    const tmp = document.createElement('canvas');
+    tmp.width  = camVideo.videoWidth;
+    tmp.height = camVideo.videoHeight;
+    tmp.getContext('2d').drawImage(camVideo, 0, 0);
+    const b64  = tmp.toDataURL('image/jpeg', 0.7);   // lower quality = faster
+    const conf = document.getElementById('cam-conf').value / 100;
+
+    const r = await fetch(`${API}/detect/base64`, {
+      method:  'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body:    JSON.stringify({ image: b64, conf })
+    });
+    if (!r.ok) throw new Error(await r.text());
+    const data = await r.json();
+
+    lastBoxes = data.detections || [];
+
+    // Update side panel
+    renderResults(data);
+
+    // Update inline stats bar
+    camDetCount.textContent = data.total_detections;
+    const clsList = Object.keys(data.summary || {}).join(', ');
+    camDetCls.textContent   = clsList ? `[${clsList}]` : '';
+
+    // FPS counter
+    fpsCounter++;
+    const now = performance.now();
+    if (now - fpsTime >= 1000) {
+      camFpsEl.textContent = fpsCounter;
+      fpsCounter = 0;
+      fpsTime    = now;
+    }
+  } catch(e) {
+    // Silently skip failed frames — don't crash the loop
+    console.warn('Detection frame error:', e.message);
+  } finally {
+    camBusy = false;
+  }
+}
+
+// Inference loop — fires every 300 ms (≈3 detections/sec, adjust as needed)
+let detectionInterval = null;
+
+camStartBtn.addEventListener('click', async () => {
+  camStatus('Requesting camera permission…');
+
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+    camStatus('❌ Camera API unavailable. Open via http://localhost:8000', 'err');
+    return;
+  }
+
+  try {
+    camStream = await navigator.mediaDevices.getUserMedia({ video: true, audio: false });
+    camVideo.srcObject = camStream;
+
+    camVideo.onloadedmetadata = () => {
+      camVideo.play();
+
+      // Size canvas to video
+      camCanvas.width  = camVideo.videoWidth;
+      camCanvas.height = camVideo.videoHeight;
+      camCanvas.style.display = 'block';
+      camStatsBar.style.display = 'flex';
+
+      camRunning = true;
+      requestAnimationFrame(drawFrame);                    // render loop
+      detectionInterval = setInterval(runDetection, 300); // inference loop
+
+      camStatus('✅ Live detection running…', 'ok');
+      camStartBtn.disabled = true;
+      camStopBtn.disabled  = false;
+    };
+
+  } catch(err) {
+    camStream = null;
+    const msgs = {
+      NotAllowedError:  '❌ Permission denied. Allow camera in the address bar.',
+      NotFoundError:    '❌ No camera found on this device.',
+      NotReadableError: '❌ Camera in use by another app (Teams/Zoom/etc).',
+      SecurityError:    '❌ Open via http://localhost:8000 — not an IP address.',
+    };
+    camStatus(msgs[err.name] || `❌ ${err.name}: ${err.message}`, 'err');
+    toast(msgs[err.name] || err.message, true);
+  }
+});
+
+camStopBtn.addEventListener('click', () => {
+  camRunning = false;
+  clearInterval(detectionInterval);
+  detectionInterval = null;
+  lastBoxes = [];
+
+  if (camStream) { camStream.getTracks().forEach(t => t.stop()); camStream = null; }
+  camVideo.srcObject = null;
+  camCanvas.style.display = 'none';
+  camStatsBar.style.display = 'none';
+
+  camStartBtn.disabled = false;
+  camStopBtn.disabled  = true;
+  camStatus('📷 Click "Start Camera" to begin');
+});
+</script>
+</body>
+</html>
